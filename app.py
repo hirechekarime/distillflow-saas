@@ -22,6 +22,10 @@ from pydantic import BaseModel, Field
 # ==============================================================================
 APP_TITLE = "DistillFlow SaaS — Multi-Tenant OAuth Distillation Platform"
 DB_PATH = os.getenv("DB_PATH", "distillflow_saas.db")
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+USE_POSTGRES = DATABASE_URL.startswith("postgresql://")
 SECRET_KEY = os.getenv("SECRET_KEY", "change-this-secret-key-in-production-9f8e7d6c5b4a")
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@distillflow.io").strip().lower()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin@12345")
@@ -83,7 +87,55 @@ def decode_access_token(token: str) -> dict:
 # ==============================================================================
 # Database Initialization & Helpers
 # ==============================================================================
+try:
+    from psycopg2.extras import RealDictCursor
+except Exception:
+    RealDictCursor = None
+
+
+class _PGCursor:
+    """Wraps a psycopg2 cursor so existing sqlite-style call sites work unchanged."""
+
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def execute(self, sql, params=()):
+        self._cursor.execute(sql.replace("?", "%s"), tuple(params))
+        return self
+
+    def fetchone(self):
+        return self._cursor.fetchone()
+
+    def fetchall(self):
+        return self._cursor.fetchall()
+
+
+class _PGConnection:
+    """Wraps a psycopg2 connection with the sqlite3 connection interface used below."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def cursor(self):
+        return _PGCursor(self._conn.cursor(cursor_factory=RealDictCursor))
+
+    def execute(self, sql, params=()):
+        cur = self.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
 def get_db():
+    if USE_POSTGRES:
+        import psycopg2
+
+        return _PGConnection(psycopg2.connect(DATABASE_URL))
     conn = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")

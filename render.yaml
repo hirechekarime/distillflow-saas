@@ -12,3 +12,5 @@ services:
         value: admin@distillflow.io
       - key: ADMIN_PASSWORD
         sync: false
+      - key: DATABASE_URL
+        sync: false
