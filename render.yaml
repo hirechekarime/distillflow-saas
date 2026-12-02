@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: distillflow-saas
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: admin@distillflow.io
+      - key: ADMIN_PASSWORD
+        sync: false
